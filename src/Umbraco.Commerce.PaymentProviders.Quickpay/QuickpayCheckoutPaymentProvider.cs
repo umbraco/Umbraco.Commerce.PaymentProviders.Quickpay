@@ -4,9 +4,11 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Flurl.Http;
 using Microsoft.AspNetCore.Http;
 using Umbraco.Commerce.Common.Logging;
 using Umbraco.Commerce.Core.Api;
@@ -71,6 +73,20 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay
 
             if (quickpayPaymentHash != GetPaymentHash(quickpayPaymentId, ctx.Order.OrderNumber, currencyCode, orderAmount))
             {
+                // The previous payment would otherwise stay payable. Failing to close it must not stop the
+                // customer from getting a new one, but the caller's own cancellation still has to stop checkout.
+                if (!string.IsNullOrWhiteSpace(quickpayPaymentId))
+                {
+                    try
+                    {
+                        await CloseStoredPaymentAsync(ctx, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        Logger.Warn(ex, "Quickpay - failed to close payment {PaymentId} for order {OrderNumber} before creating a new one", quickpayPaymentId, ctx.Order.OrderNumber);
+                    }
+                }
+
                 try
                 {
                     // https://learn.quickpay.net/tech-talk/guides/payments/#introduction-to-payments
@@ -173,6 +189,60 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay
                 },
                 Form = new PaymentForm(paymentFormLink, PaymentFormMethod.Get)
             };
+        }
+
+        public override async Task CloseOpenPaymentAsync(PaymentProviderContext<QuickpayCheckoutSettings> context, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+
+            await CloseStoredPaymentAsync(context, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Closes the payment stored on the order, if any: DELETE /payments/{id}/link, then POST /payments/{id}/cancel.
+        // The cancel is sent even when the link delete failed. A 4xx on either call (Quickpay documents 400 for the
+        // link delete and 400/403 for cancel, and nothing for an unknown or already closed payment) means there is
+        // nothing to close and is only logged. Any other failure (5xx, network, timeout) is thrown once both calls
+        // were sent, so the caller sees it.
+        private async Task CloseStoredPaymentAsync(PaymentProviderContext<QuickpayCheckoutSettings> context, CancellationToken cancellationToken)
+        {
+            string? paymentId = context.Order.Properties["quickpayPaymentId"]?.Value;
+            if (string.IsNullOrWhiteSpace(paymentId))
+            {
+                Logger.Info("Quickpay order {OrderNumber} has no payment to close", context.Order.OrderNumber);
+                return;
+            }
+
+            var client = new QuickpayClient(GetQuickpayClientConfig(context.Settings));
+            var failures = new List<Exception>();
+
+            await TryCloseStepAsync(() => client.DeletePaymentLinkAsync(paymentId, cancellationToken), "delete the link of").ConfigureAwait(false);
+            await TryCloseStepAsync(() => client.CancelOpenPaymentAsync(paymentId, cancellationToken), "cancel").ConfigureAwait(false);
+
+            if (failures.Count == 1)
+            {
+                ExceptionDispatchInfo.Capture(failures[0]).Throw();
+            }
+
+            if (failures.Count > 1)
+            {
+                throw new AggregateException($"Quickpay payment {paymentId} could not be closed", failures);
+            }
+
+            async Task TryCloseStepAsync(Func<Task> step, string action)
+            {
+                try
+                {
+                    await step().ConfigureAwait(false);
+                }
+                catch (FlurlHttpException ex) when (ex.StatusCode is >= 400 and < 500)
+                {
+                    Logger.Info("Quickpay refused to {Action} payment {PaymentId} for order {OrderNumber} ({StatusCode}), so there was nothing to close", action, paymentId, context.Order.OrderNumber, ex.StatusCode);
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    failures.Add(ex);
+                }
+            }
         }
 
         public override async Task<CallbackResult> ProcessCallbackAsync(PaymentProviderContext<QuickpayCheckoutSettings> context, CancellationToken cancellationToken = default)
