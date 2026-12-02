@@ -87,8 +87,8 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay
                     }
                     catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                     {
-                        Logger.Warn(ex, "Quickpay - failed to close the previous payment for order {OrderNumber} before creating a new one", ctx.Order.OrderNumber);
-                        Logger.Debug("Quickpay - the previous payment that failed to close for order {OrderNumber} is {PaymentId}", ctx.Order.OrderNumber, quickpayPaymentId);
+                        Logger.Warn("Quickpay - failed to close the previous payment for order {OrderNumber} before creating a new one", ctx.Order.OrderNumber);
+                        Logger.Debug("Quickpay - the previous payment that failed to close for order {OrderNumber} is {PaymentId}: {Error}", ctx.Order.OrderNumber, quickpayPaymentId, ex);
                     }
                 }
 
@@ -229,7 +229,7 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay
 
             if (failures.Count > 1)
             {
-                throw new AggregateException($"Quickpay payment {paymentId} could not be closed", failures);
+                throw new AggregateException($"Quickpay payment for order {context.Order.OrderNumber} could not be closed", failures);
             }
 
             async Task TryCloseStepAsync(Func<Task> step, string action)

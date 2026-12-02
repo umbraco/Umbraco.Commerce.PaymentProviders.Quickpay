@@ -186,6 +186,18 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
         }
 
         [Fact]
+        public async Task Given_Both_Close_Calls_Fail_When_Closing_Then_The_Aggregate_Names_The_Order_And_Not_The_Payment()
+        {
+            _http.RespondWith(string.Empty, 500);
+            _http.RespondWith(string.Empty, 500);
+
+            Func<Task> act = () => NewProvider().CloseOpenPaymentAsync(NewContext(OldPaymentId));
+
+            (await act.Should().ThrowAsync<AggregateException>()).Which.Message
+                .Should().StartWith($"Quickpay payment for order {OrderNumber} could not be closed");
+        }
+
+        [Fact]
         public async Task Given_A_Blank_Payment_Id_When_Closing_Then_No_Http_Call_Is_Made()
         {
             await NewProvider().CloseOpenPaymentAsync(NewContext("  "));
@@ -219,7 +231,7 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
 
             await NewProvider().CloseOpenPaymentAsync(NewContext(OldPaymentId));
 
-            Logger.Entries.Where(e => e.Method != "Debug").Should().NotContain(e => e.Args.Contains(OldPaymentId));
+            AssertPaymentIdOnlyLoggedAtDebug();
             Logger.Entries.Should().Contain(e => e.Method == "Debug" && e.Args.Contains(OldPaymentId));
         }
 
@@ -376,14 +388,15 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
         }
 
         [Fact]
-        public async Task Given_Failed_Close_Calls_When_A_New_Form_Is_Built_Then_A_Warning_Names_The_Order_And_The_Payment()
+        public async Task Given_Failed_Close_Calls_When_A_New_Form_Is_Built_Then_A_Warning_Names_The_Order_And_Not_The_Payment()
         {
             QueueFormResponses(closeStatus: 500, cancelStatus: 202);
 
             await NewProvider().GenerateFormAsync(NewContext(OldPaymentId));
 
             Logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OrderNumber));
-            Logger.Entries.Where(e => e.Method != "Debug").Should().NotContain(e => e.Args.Contains(OldPaymentId));
+            AssertPaymentIdOnlyLoggedAtDebug();
+            Logger.Entries.Should().Contain(e => e.Method == "Debug" && e.Args.Contains(OldPaymentId));
         }
 
         [Fact]
@@ -399,6 +412,7 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
             result.Form.Action.Should().Be("https://pay.quickpay.test/new");
             _http.CallLog.Should().HaveCount(4);
             Logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OrderNumber));
+            AssertPaymentIdOnlyLoggedAtDebug();
         }
 
         [Fact]
@@ -440,7 +454,7 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
             _http.CallLog.Should().HaveCount(4);
             Logger.Entries.Should().NotContain(e => e.Method == "Warn");
             Logger.Entries.Should().Contain(e => e.Method == "Info" && e.Args.Contains(OrderNumber));
-            Logger.Entries.Where(e => e.Method != "Debug").Should().NotContain(e => e.Args.Contains(OldPaymentId));
+            AssertPaymentIdOnlyLoggedAtDebug();
         }
 
         [Theory]
@@ -455,6 +469,7 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
             result.Form.Action.Should().Be("https://pay.quickpay.test/new");
             _http.CallLog.Should().HaveCount(4);
             Logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OrderNumber));
+            AssertPaymentIdOnlyLoggedAtDebug();
         }
 
         private static bool HasInner<T>(Exception ex)
@@ -565,6 +580,17 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
                 Set(state, nameof(CurrencyState.Name), "Danish krone");
                 return Create<CurrencyReadOnly>(state);
             }
+        }
+
+        // Arguments are compared by equality elsewhere, so check their text here, which covers exceptions and their inner exceptions.
+        private void AssertPaymentIdOnlyLoggedAtDebug()
+        {
+            IEnumerable<string> aboveDebug = Logger.Entries
+                .Where(e => e.Method != "Debug")
+                .SelectMany(e => e.Args)
+                .Select(a => a?.ToString() ?? string.Empty);
+
+            aboveDebug.Should().NotContain(text => text.Contains(OldPaymentId));
         }
 
         private class CapturingLogger : DispatchProxy
