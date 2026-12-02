@@ -54,7 +54,7 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.Api
         /// <summary>
         /// Removes the payment link so the customer can no longer open it. Quickpay answers 204 No Content.
         /// </summary>
-        public async Task DeletePaymentLinkAsync(string paymentId, CancellationToken cancellationToken = default)
+        internal async Task DeletePaymentLinkAsync(string paymentId, CancellationToken cancellationToken = default)
         {
             string segment = ToPathSegment(paymentId);
 
@@ -67,7 +67,7 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.Api
         /// Cancels the payment without reading the response body, unlike <see cref="CancelPaymentAsync"/> which returns the payment, and escapes the id as one path segment.
         /// Quickpay answers 202 Accepted.
         /// </summary>
-        public async Task CancelOpenPaymentAsync(string paymentId, CancellationToken cancellationToken = default)
+        internal async Task CancelOpenPaymentAsync(string paymentId, CancellationToken cancellationToken = default)
         {
             string segment = ToPathSegment(paymentId);
 

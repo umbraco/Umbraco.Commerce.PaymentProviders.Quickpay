@@ -25,6 +25,10 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay
     {
         private const string QuickpayStatusCodeApproved = "20000";
 
+        // Quickpay documents 400 (invalid parameters) for the link delete and 400/403 for cancel. 404 (not found),
+        // 409 (conflict) and 422 are taken from the general conventions and are unconfirmed for a paid or unknown payment.
+        private static readonly HashSet<int> NothingToCloseStatusCodes = [400, 404, 409, 422];
+
         public QuickpayCheckoutPaymentProvider(UmbracoCommerceContext ctx, ILogger<QuickpayCheckoutPaymentProvider> logger)
             : base(ctx, logger)
         { }
@@ -199,10 +203,9 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay
         }
 
         // Closes the payment stored on the order, if any: DELETE /payments/{id}/link, then POST /payments/{id}/cancel.
-        // The cancel is sent even when the link delete failed. A 4xx on either call (Quickpay documents 400 for the
-        // link delete and 400/403 for cancel, and nothing for an unknown or already closed payment) means there is
-        // nothing to close and is only logged. Any other failure (5xx, network, timeout) is thrown once both calls
-        // were sent, so the caller sees it.
+        // The cancel is sent even when the link delete failed. Only the statuses in NothingToCloseStatusCodes mean
+        // there is nothing to close, and they are only logged. Every other failure (401, 403 which is a credentials
+        // or permission problem, 5xx, network, timeout) is thrown once both calls were sent, so the caller sees it.
         private async Task CloseStoredPaymentAsync(PaymentProviderContext<QuickpayCheckoutSettings> context, CancellationToken cancellationToken)
         {
             string? paymentId = context.Order.Properties["quickpayPaymentId"]?.Value;
@@ -234,7 +237,7 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay
                 {
                     await step().ConfigureAwait(false);
                 }
-                catch (FlurlHttpException ex) when (ex.StatusCode is >= 400 and < 500)
+                catch (FlurlHttpException ex) when (ex.StatusCode is int status && NothingToCloseStatusCodes.Contains(status))
                 {
                     Logger.Info("Quickpay refused to {Action} payment {PaymentId} for order {OrderNumber} ({StatusCode}), so there was nothing to close", action, paymentId, context.Order.OrderNumber, ex.StatusCode);
                 }

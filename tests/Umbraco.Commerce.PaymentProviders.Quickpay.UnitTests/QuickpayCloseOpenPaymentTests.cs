@@ -196,9 +196,10 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
         // Scenario: Quickpay has nothing to close (documented: link delete 400, cancel 400/403; unknown payment is undocumented)
         [Theory]
         [InlineData(400)]
-        [InlineData(403)]
         [InlineData(404)]
-        public async Task Given_A_4xx_On_Both_Calls_When_Closing_Then_It_Does_Not_Throw_And_Logs_Information(int status)
+        [InlineData(409)]
+        [InlineData(422)]
+        public async Task Given_A_Nothing_To_Close_Status_On_Both_Calls_When_Closing_Then_It_Does_Not_Throw_And_Logs_Information(int status)
         {
             _http.RespondWith(string.Empty, status);
             _http.RespondWith(string.Empty, status);
@@ -211,7 +212,7 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
         }
 
         [Fact]
-        public async Task Given_A_4xx_On_The_Link_Delete_When_Closing_Then_The_Cancel_Is_Still_Sent()
+        public async Task Given_A_400_On_The_Link_Delete_When_Closing_Then_The_Cancel_Is_Still_Sent()
         {
             _http.RespondWith(string.Empty, 400);
             _http.RespondWith(string.Empty, 202);
@@ -219,6 +220,35 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
             await NewProvider().CloseOpenPaymentAsync(NewContext(OldPaymentId));
 
             Calls.Should().Equal($"DELETE /payments/{OldPaymentId}/link", $"POST /payments/{OldPaymentId}/cancel");
+        }
+
+        // A wrong api key (401) or missing permission (403) is not "nothing to close": it has to surface.
+        [Theory]
+        [InlineData(401)]
+        [InlineData(403)]
+        public async Task Given_A_Credentials_Error_On_Both_Calls_When_Closing_Then_Both_Calls_Are_Sent_And_The_Failure_Is_Thrown(int status)
+        {
+            _http.RespondWith(string.Empty, status);
+            _http.RespondWith(string.Empty, status);
+
+            Func<Task> act = () => NewProvider().CloseOpenPaymentAsync(NewContext(OldPaymentId));
+
+            (await act.Should().ThrowAsync<AggregateException>()).Which.InnerExceptions.Should().OnlyContain(e => ((FlurlHttpException)e).StatusCode == status);
+            _http.CallLog.Should().HaveCount(2);
+        }
+
+        [Theory]
+        [InlineData(401)]
+        [InlineData(403)]
+        public async Task Given_A_Credentials_Error_On_The_Cancel_When_Closing_Then_The_Failure_Is_Thrown(int status)
+        {
+            _http.RespondWith(string.Empty, 204);
+            _http.RespondWith(string.Empty, status);
+
+            Func<Task> act = () => NewProvider().CloseOpenPaymentAsync(NewContext(OldPaymentId));
+
+            (await act.Should().ThrowAsync<FlurlHttpException>()).Which.StatusCode.Should().Be(status);
+            _http.CallLog.Should().HaveCount(2);
         }
 
         [Fact]
@@ -385,6 +415,8 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
         [Theory]
         [InlineData(400)]
         [InlineData(404)]
+        [InlineData(409)]
+        [InlineData(422)]
         public async Task Given_Quickpay_Has_Nothing_To_Close_When_A_New_Form_Is_Built_Then_A_Form_Is_Returned_Without_A_Warning(int status)
         {
             QueueFormResponses(closeStatus: status, cancelStatus: status);
@@ -395,6 +427,20 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
             _http.CallLog.Should().HaveCount(4);
             Logger.Entries.Should().NotContain(e => e.Method == "Warn");
             Logger.Entries.Should().Contain(e => e.Method == "Info" && e.Args.Contains(OldPaymentId));
+        }
+
+        [Theory]
+        [InlineData(401)]
+        [InlineData(403)]
+        public async Task Given_A_Credentials_Error_When_A_New_Form_Is_Built_Then_A_Warning_Is_Logged_And_The_Form_Is_Still_Built(int status)
+        {
+            QueueFormResponses(closeStatus: status, cancelStatus: status);
+
+            PaymentFormResult result = await NewProvider().GenerateFormAsync(NewContext(OldPaymentId));
+
+            result.Form.Action.Should().Be("https://pay.quickpay.test/new");
+            _http.CallLog.Should().HaveCount(4);
+            Logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OldPaymentId) && e.Args.Contains(OrderNumber));
         }
 
         private static bool HasInner<T>(Exception ex)
