@@ -87,7 +87,8 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay
                     }
                     catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                     {
-                        Logger.Warn(ex, "Quickpay - failed to close payment {PaymentId} for order {OrderNumber} before creating a new one", quickpayPaymentId, ctx.Order.OrderNumber);
+                        Logger.Warn(ex, "Quickpay - failed to close the previous payment for order {OrderNumber} before creating a new one", ctx.Order.OrderNumber);
+                        Logger.Debug("Quickpay - the previous payment that failed to close for order {OrderNumber} is {PaymentId}", ctx.Order.OrderNumber, quickpayPaymentId);
                     }
                 }
 
@@ -239,7 +240,8 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay
                 }
                 catch (FlurlHttpException ex) when (ex.StatusCode is int status && NothingToCloseStatusCodes.Contains(status))
                 {
-                    Logger.Info("Quickpay refused to {Action} payment {PaymentId} for order {OrderNumber} ({StatusCode}), so there was nothing to close", action, paymentId, context.Order.OrderNumber, ex.StatusCode);
+                    Logger.Info("Quickpay refused to {Action} the payment for order {OrderNumber} ({StatusCode}), so there was nothing to close", action, context.Order.OrderNumber, ex.StatusCode);
+                    Logger.Debug("Quickpay payment {PaymentId} for order {OrderNumber} was refused when asked to {Action}", paymentId, context.Order.OrderNumber, action);
                 }
                 catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {

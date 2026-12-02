@@ -208,7 +208,19 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
 
             await act.Should().NotThrowAsync();
             _http.CallLog.Should().HaveCount(2);
-            Logger.Entries.Should().HaveCount(2).And.OnlyContain(e => e.Method == "Info" && e.Args.Contains(OldPaymentId) && e.Args.Contains(OrderNumber));
+            Logger.Entries.Where(e => e.Method == "Info").Should().HaveCount(2).And.OnlyContain(e => e.Args.Contains(OrderNumber));
+        }
+
+        [Fact]
+        public async Task Given_Quickpay_Has_Nothing_To_Close_When_Closing_Then_The_Payment_Id_Is_Only_Logged_At_Debug()
+        {
+            _http.RespondWith(string.Empty, 404);
+            _http.RespondWith(string.Empty, 404);
+
+            await NewProvider().CloseOpenPaymentAsync(NewContext(OldPaymentId));
+
+            Logger.Entries.Where(e => e.Method != "Debug").Should().NotContain(e => e.Args.Contains(OldPaymentId));
+            Logger.Entries.Should().Contain(e => e.Method == "Debug" && e.Args.Contains(OldPaymentId));
         }
 
         [Fact]
@@ -370,7 +382,8 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
 
             await NewProvider().GenerateFormAsync(NewContext(OldPaymentId));
 
-            Logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OldPaymentId) && e.Args.Contains(OrderNumber));
+            Logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OrderNumber));
+            Logger.Entries.Where(e => e.Method != "Debug").Should().NotContain(e => e.Args.Contains(OldPaymentId));
         }
 
         [Fact]
@@ -385,7 +398,7 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
 
             result.Form.Action.Should().Be("https://pay.quickpay.test/new");
             _http.CallLog.Should().HaveCount(4);
-            Logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OldPaymentId));
+            Logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OrderNumber));
         }
 
         [Fact]
@@ -426,7 +439,8 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
             result.Form.Action.Should().Be("https://pay.quickpay.test/new");
             _http.CallLog.Should().HaveCount(4);
             Logger.Entries.Should().NotContain(e => e.Method == "Warn");
-            Logger.Entries.Should().Contain(e => e.Method == "Info" && e.Args.Contains(OldPaymentId));
+            Logger.Entries.Should().Contain(e => e.Method == "Info" && e.Args.Contains(OrderNumber));
+            Logger.Entries.Where(e => e.Method != "Debug").Should().NotContain(e => e.Args.Contains(OldPaymentId));
         }
 
         [Theory]
@@ -440,7 +454,7 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
 
             result.Form.Action.Should().Be("https://pay.quickpay.test/new");
             _http.CallLog.Should().HaveCount(4);
-            Logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OldPaymentId) && e.Args.Contains(OrderNumber));
+            Logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OrderNumber));
         }
 
         private static bool HasInner<T>(Exception ex)
