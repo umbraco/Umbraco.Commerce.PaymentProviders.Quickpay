@@ -212,7 +212,7 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay
             string? paymentId = context.Order.Properties["quickpayPaymentId"]?.Value;
             if (string.IsNullOrWhiteSpace(paymentId))
             {
-                Logger.Info("Quickpay order {OrderNumber} has no payment to close", context.Order.OrderNumber);
+                Logger.Debug("Quickpay order {OrderNumber} has no payment to close", context.Order.OrderNumber);
                 return;
             }
 

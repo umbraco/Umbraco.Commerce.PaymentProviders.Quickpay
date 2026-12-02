@@ -177,12 +177,12 @@ namespace Umbraco.Commerce.PaymentProviders.Quickpay.UnitTests
         }
 
         [Fact]
-        public async Task Given_No_Payment_Id_When_Closing_Then_No_Http_Call_Is_Made_And_Information_Is_Logged()
+        public async Task Given_No_Payment_Id_When_Closing_Then_No_Http_Call_Is_Made_And_Nothing_Is_Logged_At_Information_Or_Above()
         {
             await NewProvider().CloseOpenPaymentAsync(NewContext(null));
 
             _http.CallLog.Should().BeEmpty();
-            Logger.Entries.Should().ContainSingle(e => e.Method == "Info" && e.Args.Contains(OrderNumber));
+            Logger.Entries.Should().OnlyContain(e => e.Method == "Debug");
         }
 
         [Fact]
